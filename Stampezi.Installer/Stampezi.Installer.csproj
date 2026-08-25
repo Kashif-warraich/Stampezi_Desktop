@@ -1,0 +1,110 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Console subsystem even though it shows a window: a scripted run with arguments must
+         still print where the caller can see it. Window mode hides the console instead. -->
+    <OutputType>Exe</OutputType>
+    <!-- -windows: it checks Windows identity and drives sc.exe; nothing here is portable. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>StampeziSetup</AssemblyName>
+    <RootNamespace>Stampezi.Installer</RootNamespace>
+
+    <!-- One file to hand a shop, and no .NET runtime needed on the target machine. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!-- asInvoker, not requireAdministrator: the exe relaunches itself elevated so a
+         double-click gets one UAC prompt, and automation can opt out of that. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- StampeziSetup.exe lands in <solution>\setup, from Visual Studio and from
+         `dotnet publish` alike. An explicit -o still wins. -->
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\setup\</PublishDir>
+
+    <PayloadDir>$(MSBuildThisFileDirectory)obj\payload</PayloadDir>
+    <PayloadZip>$(MSBuildThisFileDirectory)obj\Stampezi.payload.zip</PayloadZip>
+
+    <!--
+      Code signing. Unsigned, every shop meets a SmartScreen "unknown publisher" wall on a
+      230 MB download. Set the certificate's SHA1 thumbprint once in STAMPEZI_SIGN_THUMBPRINT,
+      or pass -p:SigningCertThumbprint=<sha1>; with neither, the build still works and warns.
+      A .pfx on disk instead: -p:SigningCertThumbprint= -p:SignToolArgs="/f cert.pfx /p <pw>".
+    -->
+    <SigningCertThumbprint Condition="'$(SigningCertThumbprint)' == ''">$(STAMPEZI_SIGN_THUMBPRINT)</SigningCertThumbprint>
+    <SignToolArgs Condition="'$(SignToolArgs)' == '' and '$(SigningCertThumbprint)' != ''">/sha1 $(SigningCertThumbprint)</SignToolArgs>
+    <!-- Timestamped, so the signature outlives the certificate rather than expiring with it. -->
+    <SignTimestampUrl Condition="'$(SignTimestampUrl)' == ''">http://timestamp.digicert.com</SignTimestampUrl>
+  </PropertyGroup>
+
+  <Target Name="ResolveSignTool" Condition="'$(SignToolArgs)' != '' and '$(SignToolPath)' == ''">
+    <ItemGroup>
+      <SignToolCandidate Include="$(MSBuildProgramFiles32)\Windows Kits\10\bin\*\x64\signtool.exe" />
+    </ItemGroup>
+    <!-- Batches over the matches; the version folders sort ascending, so the newest SDK wins. -->
+    <PropertyGroup>
+      <SignToolPath>%(SignToolCandidate.FullPath)</SignToolPath>
+    </PropertyGroup>
+    <Error Condition="'$(SignToolPath)' == ''"
+           Text="Signing was requested but no signtool.exe was found under the Windows 10 SDK. Install the SDK, or pass -p:SignToolPath=&lt;full path&gt;." />
+  </Target>
+
+  <!--
+    Publishes the service and the notifier, zips them as backend\ and frontend\, and embeds the
+    zip in this exe. Release only: a Debug build stays fast for compile checks and produces an
+    exe that reports it carries no payload. Build the real installer with
+    `dotnet publish Stampezi.Installer -c Release -o dist`.
+  -->
+  <Target Name="EmbedStampeziPayload" BeforeTargets="PrepareForBuild"
+          DependsOnTargets="ResolveSignTool" Condition="'$(Configuration)' == 'Release'">
+    <!--
+      nodeReuse:false because a lingering MSBuild node from an earlier build holds the
+      notifier's PRI files open, and the nested publish then dies with MakePri PRI175
+      "used by another process".
+    -->
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\Stampezi.Service\Stampezi.Service.csproj&quot; -c Release -r win-x64 --self-contained true -o &quot;$(PayloadDir)\backend&quot; -nodeReuse:false" />
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\Stampezi.Notifier\Stampezi.Notifier.csproj&quot; -c Release -r win-x64 --self-contained true -o &quot;$(PayloadDir)\frontend&quot; -nodeReuse:false" />
+
+    <!--
+      tar.exe (bsdtar, in Windows 10+) instead of the ZipDirectory task: that task is run by
+      the long-lived MSBuild node, which keeps the archive open and makes the NEXT build fail
+      with MSB3061 "being used by another process. The file is locked by MSBuild.exe". An
+      external process releases the handle when it exits.
+    -->
+    <!--
+      Signed here, before the tar: once embedded these are bytes inside the installer, so the
+      only moment they can carry their own signature is now. Extracted onto a shop PC they are
+      what Defender and AppLocker actually see.
+    -->
+    <Exec Condition="'$(SignToolArgs)' != ''"
+          Command="&quot;$(SignToolPath)&quot; sign $(SignToolArgs) /fd SHA256 /tr $(SignTimestampUrl) /td SHA256 &quot;$(PayloadDir)\backend\Stampezi.Service.exe&quot; &quot;$(PayloadDir)\frontend\Stampezi.Notifier.exe&quot;" />
+
+    <Delete Files="$(PayloadZip)" ContinueOnError="true" />
+    <!--
+      Full path, not bare "tar.exe": if a GNU tar (Git for Windows) comes first on PATH it
+      reads "C:\..." as a remote host and fails with "Cannot connect to C: resolve failed".
+      System32\tar.exe is bsdtar, which understands Windows paths.
+    -->
+    <Exec Command="&quot;$(SystemRoot)\System32\tar.exe&quot; -a -c -f &quot;$(PayloadZip)&quot; -C &quot;$(PayloadDir)&quot; backend frontend" />
+
+    <ItemGroup>
+      <EmbeddedResource Include="$(PayloadZip)" LogicalName="Stampezi.payload.zip" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The installer itself, after PublishSingleFile has written it. -->
+  <Target Name="SignInstaller" AfterTargets="Publish" DependsOnTargets="ResolveSignTool">
+    <Warning Condition="'$(SignToolArgs)' == ''"
+             Text="StampeziSetup.exe is not signed - shops will see a SmartScreen &quot;unknown publisher&quot; warning. Set STAMPEZI_SIGN_THUMBPRINT, or pass -p:SigningCertThumbprint=&lt;sha1&gt;." />
+    <Exec Condition="'$(SignToolArgs)' != ''"
+          Command="&quot;$(SignToolPath)&quot; sign $(SignToolArgs) /fd SHA256 /tr $(SignTimestampUrl) /td SHA256 &quot;$(PublishDir)StampeziSetup.exe&quot;" />
+  </Target>
+
+</Project>

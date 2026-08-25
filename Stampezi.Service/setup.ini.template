@@ -1,0 +1,22 @@
+; Stampezi service settings.
+; Copy to C:\Program Files\Stampezi\ini\setup.ini and edit on each shop PC.
+; Values here override appsettings.json. Saved changes are picked up on the next cycle.
+
+; The shop's permanent 10-digit licence number, from the portal's shop page.
+ShopLicence=0000000000
+
+; Minutes a delivered file stays in the incoming folder before cleanup deletes it.
+; Swept every minute, so 30 means the file is gone within about 31.
+RetentionMinutes=30
+
+; How often the licence is re-checked against the portal.
+LicenseCheckIntervalHours=12
+
+; How often the portal is polled for new customer uploads.
+PollingIntervalSeconds=10
+
+; Uncomment to point this PC at a different portal than the built-in default.
+; ApiBaseUrl=https://portal.example.com
+
+[StoragePaths]
+IncomingFolder=C:\Stampezi

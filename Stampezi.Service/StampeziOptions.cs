@@ -1,0 +1,62 @@
+namespace Stampezi.Service;
+
+public sealed class StampeziOptions
+{
+    private const string DefaultSetupIniPath = @"C:\Program Files\Stampezi\ini\setup.ini";
+
+    /// <summary>
+    /// Where the setup.ini carrying the per-shop settings lives. STAMPEZI_SETUP_INI overrides
+    /// it, so the service can be run against a test copy without writing to Program Files.
+    /// </summary>
+    public static string SetupIniPath =>
+        Environment.GetEnvironmentVariable("STAMPEZI_SETUP_INI") is { Length: > 0 } custom
+            ? custom
+            : DefaultSetupIniPath;
+
+    public string ApiBaseUrl { get; set; } = "";
+
+    /// <summary>The shop's permanent 10-digit licence number, from setup.ini.</summary>
+    public string ShopLicence { get; set; } = "";
+
+    public StoragePathOptions StoragePaths { get; set; } = new();
+
+    /// <summary>
+    /// How long a delivered file stays in the incoming folder before cleanup deletes it.
+    /// Minutes rather than hours: a shop wants a customer's documents gone shortly after
+    /// they come off the printer, not the next day.
+    /// </summary>
+    public int RetentionMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// What this setting was called before it was expressed in minutes. Still honoured when
+    /// an ini written by an older installer carries it, so upgrading cannot silently start
+    /// deleting a shop's files ninety-six times sooner than they configured. Zero = not set.
+    /// </summary>
+    public int RetentionHours { get; set; }
+
+    /// <summary>The retention actually applied, legacy key included.</summary>
+    public int EffectiveRetentionMinutes => RetentionHours > 0 ? RetentionHours * 60 : RetentionMinutes;
+    public int LicenseCheckIntervalHours { get; set; } = 12;
+    public int PollingIntervalSeconds { get; set; } = 10;
+
+    /// <summary>Throws at startup rather than failing silently every polling cycle.</summary>
+    public void Validate()
+    {
+        if (!Uri.TryCreate(ApiBaseUrl, UriKind.Absolute, out _))
+            throw new InvalidOperationException("ApiBaseUrl must be an absolute URL.");
+
+        if (!System.Text.RegularExpressions.Regex.IsMatch(ShopLicence, "^[1-9][0-9]{9}$"))
+            throw new InvalidOperationException(
+                $"ShopLicence must be the shop's 10-digit licence number. Set it in {SetupIniPath}.");
+
+        if (string.IsNullOrWhiteSpace(StoragePaths.IncomingFolder))
+            throw new InvalidOperationException("StoragePaths:IncomingFolder is not configured.");
+        if (PollingIntervalSeconds < 1 || EffectiveRetentionMinutes < 1 || LicenseCheckIntervalHours < 1)
+            throw new InvalidOperationException("Intervals and RetentionMinutes must be at least 1.");
+    }
+}
+
+public sealed class StoragePathOptions
+{
+    public string IncomingFolder { get; set; } = @"C:\Stampezi";
+}

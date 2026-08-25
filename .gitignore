@@ -1,0 +1,56 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+
+# Visual Studio / Rider local state
+.vs/
+.idea/
+.claude/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Publish output. StampeziSetup.exe is ~230 MB, well past GitHub's 100 MB per-file
+# limit, and it is a build artifact - rebuild it with:
+#   dotnet publish Stampezi.Installer -c Release
+/setup/
+[Pp]ublish/
+*.publishproj
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+.nuget/
+
+# Test and coverage output
+[Tt]est[Rr]esult*/
+*.coverage
+*.coveragexml
+*.trx
+
+# Secrets and per-machine config. setup.ini carries a shop's real licence number and is
+# written by the installer on the target PC; setup.ini.template is the version we ship.
+# *.pfx matters now that the build can sign: a certificate must never land in the repo.
+setup.ini
+*.pfx
+*.p12
+*.snk
+.env
+.env.*
+
+# Logs. The service writes to %ProgramData%\Stampezi\logs, but a stray local run can drop
+# one here.
+*.log
+
+# OS cruft
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# NOT ignored, deliberately: Stampezi.Notifier/runtime/Microsoft.WindowsAppRuntime.Insights.Resource.dll
+# is hand-copied from the WindowsAppSDK 2.4.0 runtime package because the self-contained
+# layout omits it, and AppNotificationManager.Register() throws 0x8007007E without it. Do
+# not add a blanket *.dll rule here - it would drop that file and break every notifier.

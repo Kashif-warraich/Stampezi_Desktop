@@ -1,0 +1,15 @@
+<Project>
+
+  <PropertyGroup>
+    <!--
+      One place, three projects. The installer's version, the service's reported version and
+      the notifier's must agree, or the portal's fleet view lies about what a shop is running
+      and a rollout looks finished when it is not. Bump this and nothing else to cut a
+      release, then publish it with tools\publish-release.ps1.
+    -->
+    <Version>1.0.0</Version>
+    <Company>Stampezi</Company>
+    <Product>Stampezi</Product>
+  </PropertyGroup>
+
+</Project>

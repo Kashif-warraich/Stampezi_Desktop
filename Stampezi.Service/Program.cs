@@ -50,9 +50,12 @@ builder.Services.AddHttpClient("api", client =>
     client.Timeout = TimeSpan.FromSeconds(30);
 });
 builder.Services.AddHttpClient("storage", client => client.Timeout = TimeSpan.FromMinutes(10));
+// The installer is ~230 MB and shops are on ordinary broadband; ten minutes is not enough.
+builder.Services.AddHttpClient("update", client => client.Timeout = TimeSpan.FromHours(2));
 
 builder.Services.AddSingleton<ServiceEvents>();
 builder.Services.AddSingleton<LicenseCacheStore>();
+builder.Services.AddSingleton<AgentUpdater>();
 
 // Singleton + hosted, so other code can call BroadcastEvent on the same instance.
 builder.Services.AddSingleton<PipeServerService>();

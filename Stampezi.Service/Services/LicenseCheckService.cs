@@ -8,14 +8,22 @@ public sealed class LicenseCheckService(
     IHttpClientFactory httpClientFactory,
     IOptions<StampeziOptions> options,
     LicenseCacheStore cache,
+    AgentUpdater updater,
     ServiceEvents events,
     ILogger<LicenseCheckService> logger) : BackgroundService
 {
+    /// <summary>
+    /// The update fields are absent unless the portal has this shop targeted at a build it
+    /// is not running, so a shop that is up to date sees exactly the old response.
+    /// </summary>
     private sealed record CheckResponse(
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
         [property: JsonPropertyName("serverTime")] DateTimeOffset ServerTime,
-        [property: JsonPropertyName("graceDaysRemaining")] int GraceDaysRemaining);
+        [property: JsonPropertyName("graceDaysRemaining")] int GraceDaysRemaining,
+        [property: JsonPropertyName("targetVersion")] string? TargetVersion = null,
+        [property: JsonPropertyName("downloadUrl")] string? DownloadUrl = null,
+        [property: JsonPropertyName("sha256")] string? Sha256 = null);
 
     private readonly StampeziOptions _options = options.Value;
 
@@ -46,7 +54,12 @@ public sealed class LicenseCheckService(
         var client = httpClientFactory.CreateClient("api");
         var response = await client.PostAsJsonAsync(
             "api/license/check",
-            new { license = _options.ShopLicence, machineFingerprint = HardwareFingerprint.Compute() },
+            new
+            {
+                license = _options.ShopLicence,
+                machineFingerprint = HardwareFingerprint.Compute(),
+                agentVersion = AgentVersion.Current
+            },
             cancellationToken);
         response.EnsureSuccessStatusCode();
 
@@ -78,6 +91,11 @@ public sealed class LicenseCheckService(
                 events.RaiseLicenseWarning(result.GraceDaysRemaining, result.ExpiresAt);
                 break;
         }
+
+        // Last, and only after the cache is saved: this can sit on a jitter delay for half
+        // an hour, and ends by scheduling a task that restarts this service.
+        await updater.ConsiderAsync(
+            result.TargetVersion, result.DownloadUrl, result.Sha256, cancellationToken);
     }
 
     private void ReportCachedState()

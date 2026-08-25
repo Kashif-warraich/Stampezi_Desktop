@@ -41,6 +41,10 @@ public static class Installer
             log($"  {(existed ? "exists " : "created")} {folder}");
         }
 
+        // Before extraction, not after: the payload writes straight over frontend\, and a
+        // running notifier keeps its own exe locked.
+        if (!o.StageOnly && StopNotifier() > 0) log("  stopped Stampezi.Notifier (upgrade)");
+
         log("");
         log($"  extracted {ExtractPayload(o.InstallRoot)} files");
         log($"  wrote   {WriteUninstaller(o.InstallRoot)}");
@@ -115,12 +119,7 @@ public static class Installer
         log(task == 0 ? $"  deleted scheduled task \"{NotifierTask}\""
                       : $"  absent  scheduled task \"{NotifierTask}\"");
 
-        foreach (var process in Process.GetProcessesByName("Stampezi.Notifier"))
-        {
-            // Otherwise its exe stays locked and the folder will not delete.
-            using (process) process.Kill(entireProcessTree: true);
-            log("  stopped Stampezi.Notifier");
-        }
+        if (StopNotifier() > 0) log("  stopped Stampezi.Notifier");
 
         if (Directory.Exists(o.InstallRoot))
         {
@@ -151,6 +150,31 @@ public static class Installer
 
         log("");
         log("Uninstalled.");
+    }
+
+    /// <summary>
+    /// Ends any running notifier and returns how many it stopped. It lives in the user's
+    /// session holding frontend\Stampezi.Notifier.exe and its DLLs open, which blocks an
+    /// upgrade from writing over them and an uninstall from deleting the folder. Nothing
+    /// needs to put it back: the service registers and runs its scheduled task at startup.
+    /// </summary>
+    private static int StopNotifier()
+    {
+        var stopped = 0;
+
+        foreach (var process in Process.GetProcessesByName("Stampezi.Notifier"))
+        {
+            using (process)
+            {
+                process.Kill(entireProcessTree: true);
+                // Kill returns before Windows has released the handles; extraction happens
+                // immediately after and would still hit a sharing violation.
+                process.WaitForExit(5000);
+            }
+            stopped++;
+        }
+
+        return stopped;
     }
 
     /// <summary>

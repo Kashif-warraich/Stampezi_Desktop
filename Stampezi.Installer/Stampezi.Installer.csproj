@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <!-- Console subsystem even though it shows a window: a scripted run with arguments must
@@ -42,6 +42,8 @@
     <SignToolArgs Condition="'$(SignToolArgs)' == '' and '$(SigningCertThumbprint)' != ''">/sha1 $(SigningCertThumbprint)</SignToolArgs>
     <!-- Timestamped, so the signature outlives the certificate rather than expiring with it. -->
     <SignTimestampUrl Condition="'$(SignTimestampUrl)' == ''">http://timestamp.digicert.com</SignTimestampUrl>
+    <AssemblyVersion>1.0.0</AssemblyVersion>
+    <FileVersion>1.0.0</FileVersion>
   </PropertyGroup>
 
   <Target Name="ResolveSignTool" Condition="'$(SignToolArgs)' != '' and '$(SignToolPath)' == ''">
@@ -52,8 +54,7 @@
     <PropertyGroup>
       <SignToolPath>%(SignToolCandidate.FullPath)</SignToolPath>
     </PropertyGroup>
-    <Error Condition="'$(SignToolPath)' == ''"
-           Text="Signing was requested but no signtool.exe was found under the Windows 10 SDK. Install the SDK, or pass -p:SignToolPath=&lt;full path&gt;." />
+    <Error Condition="'$(SignToolPath)' == ''" Text="Signing was requested but no signtool.exe was found under the Windows 10 SDK. Install the SDK, or pass -p:SignToolPath=&lt;full path&gt;." />
   </Target>
 
   <!--
@@ -62,8 +63,7 @@
     exe that reports it carries no payload. Build the real installer with
     `dotnet publish Stampezi.Installer -c Release -o dist`.
   -->
-  <Target Name="EmbedStampeziPayload" BeforeTargets="PrepareForBuild"
-          DependsOnTargets="ResolveSignTool" Condition="'$(Configuration)' == 'Release'">
+  <Target Name="EmbedStampeziPayload" BeforeTargets="PrepareForBuild" DependsOnTargets="ResolveSignTool" Condition="'$(Configuration)' == 'Release'">
     <!--
       nodeReuse:false because a lingering MSBuild node from an earlier build holds the
       notifier's PRI files open, and the nested publish then dies with MakePri PRI175
@@ -83,8 +83,7 @@
       only moment they can carry their own signature is now. Extracted onto a shop PC they are
       what Defender and AppLocker actually see.
     -->
-    <Exec Condition="'$(SignToolArgs)' != ''"
-          Command="&quot;$(SignToolPath)&quot; sign $(SignToolArgs) /fd SHA256 /tr $(SignTimestampUrl) /td SHA256 &quot;$(PayloadDir)\backend\Stampezi.Service.exe&quot; &quot;$(PayloadDir)\frontend\Stampezi.Notifier.exe&quot;" />
+    <Exec Condition="'$(SignToolArgs)' != ''" Command="&quot;$(SignToolPath)&quot; sign $(SignToolArgs) /fd SHA256 /tr $(SignTimestampUrl) /td SHA256 &quot;$(PayloadDir)\backend\Stampezi.Service.exe&quot; &quot;$(PayloadDir)\frontend\Stampezi.Notifier.exe&quot;" />
 
     <Delete Files="$(PayloadZip)" ContinueOnError="true" />
     <!--
@@ -101,10 +100,8 @@
 
   <!-- The installer itself, after PublishSingleFile has written it. -->
   <Target Name="SignInstaller" AfterTargets="Publish" DependsOnTargets="ResolveSignTool">
-    <Warning Condition="'$(SignToolArgs)' == ''"
-             Text="StampeziSetup.exe is not signed - shops will see a SmartScreen &quot;unknown publisher&quot; warning. Set STAMPEZI_SIGN_THUMBPRINT, or pass -p:SigningCertThumbprint=&lt;sha1&gt;." />
-    <Exec Condition="'$(SignToolArgs)' != ''"
-          Command="&quot;$(SignToolPath)&quot; sign $(SignToolArgs) /fd SHA256 /tr $(SignTimestampUrl) /td SHA256 &quot;$(PublishDir)StampeziSetup.exe&quot;" />
+    <Warning Condition="'$(SignToolArgs)' == ''" Text="StampeziSetup.exe is not signed - shops will see a SmartScreen &quot;unknown publisher&quot; warning. Set STAMPEZI_SIGN_THUMBPRINT, or pass -p:SigningCertThumbprint=&lt;sha1&gt;." />
+    <Exec Condition="'$(SignToolArgs)' != ''" Command="&quot;$(SignToolPath)&quot; sign $(SignToolArgs) /fd SHA256 /tr $(SignTimestampUrl) /td SHA256 &quot;$(PublishDir)StampeziSetup.exe&quot;" />
   </Target>
 
 </Project>

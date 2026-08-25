@@ -18,5 +18,10 @@ PollingIntervalSeconds=10
 ; Uncomment to point this PC at a different portal than the built-in default.
 ; ApiBaseUrl=https://portal.example.com
 
+; Testing only. Automatic updates normally refuse to install an installer whose signature
+; is not this product's certificate; turning this on installs whatever the portal points
+; at. Leave it off on a shop PC.
+; AllowUnsignedUpdates=true
+
 [StoragePaths]
 IncomingFolder=C:\Stampezi

@@ -21,10 +21,14 @@ public static class SelfCheck
         CheckFingerprint();
         CheckRelaunchDecision();
         CheckTaskDefinition();
+        CheckUpdateDecision();
+        CheckUpdateTask();
+        CheckAuthenticode();
         CheckSetupIni();
         Console.WriteLine(
             "ok: naming, grace projection, encrypted cache, cache location, licence gate, payloads, "
-            + "fingerprint, relaunch rule, task definition, setup.ini binding");
+            + "fingerprint, relaunch rule, task definition, update decision, update task, "
+            + "signature check, setup.ini binding");
         return 0;
     }
 
@@ -225,6 +229,108 @@ public static class SelfCheck
     /// setup.ini is hand-edited on shop PCs, so prove the shipped template actually binds -
     /// including the keys that sit above the [StoragePaths] section.
     /// </summary>
+    private static void CheckUpdateDecision()
+    {
+        Check(!AgentUpdater.ShouldInstall("1.0.0", null), "no target means no update");
+        Check(!AgentUpdater.ShouldInstall("1.0.0", ""), "a blank target means no update");
+        Check(!AgentUpdater.ShouldInstall("1.0.0", "1.0.0"), "already on target");
+        Check(AgentUpdater.ShouldInstall("1.0.0", "1.0.1"), "a newer target installs");
+
+        // The rollback path. An "is there something newer" test would refuse this, and a bad
+        // release could never be pulled back off a shop.
+        Check(AgentUpdater.ShouldInstall("1.0.1", "1.0.0"), "an older target installs too");
+
+        Check(AgentUpdater.ShouldInstall("1.0.9", "1.0.10"), "1.0.10 differs from 1.0.9");
+        Check(!AgentUpdater.ShouldInstall("1.0.0", "latest"), "junk from the portal is ignored");
+
+        Check(
+            Version.TryParse(AgentVersion.Current, out _),
+            $"this build reports a parsable version, got \"{AgentVersion.Current}\"");
+    }
+
+    private static void CheckUpdateTask()
+    {
+        using var taskService = new Microsoft.Win32.TaskScheduler.TaskService();
+        var definition = AgentUpdater.BuildTaskDefinition(
+            taskService,
+            @"C:\ProgramData\Stampezi\update\StampeziSetup-1.0.1.exe",
+            "--licence 4821903775 --api \"https://portal.example.com\" --no-elevate");
+        var xml = definition.XmlText;
+
+        Check(xml.Contains("SYSTEM") || xml.Contains("S-1-5-18"),
+            "runs as SYSTEM, so it outlives the service it is about to stop");
+        Check(xml.Contains("<RunLevel>HighestAvailable</RunLevel>"),
+            "runs elevated, with no UAC prompt to wait for");
+        Check(xml.Contains("StampeziSetup-1.0.1.exe"), "action points at the downloaded installer");
+        Check(!xml.Contains("--force"), "never --force: that would overwrite the shop's setup.ini");
+        Check(!xml.Contains("--gui"), "never --gui: nobody is there to click it");
+        Check(xml.Contains("<EndBoundary>"),
+            "the trigger expires, so a machine that was off does not install a stale build later");
+        Check(definition.Settings.DeleteExpiredTaskAfter > TimeSpan.Zero,
+            "and the expired task removes itself");
+    }
+
+    private static void CheckAuthenticode()
+    {
+        // Deterministic negatives first: these hold on any machine.
+        var unsigned = Path.Combine(Path.GetTempPath(), $"stampezi-unsigned-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(unsigned, new byte[1024]);
+        try
+        {
+            Check(!Authenticode.IsSignatureValid(unsigned), "an unsigned file is rejected");
+            Check(Authenticode.SignerThumbprint(unsigned) is null, "and reports no signer");
+        }
+        finally
+        {
+            File.Delete(unsigned);
+        }
+
+        // The positive side needs a file carrying its OWN signature. Most of Windows is
+        // catalog-signed instead, and WinVerifyTrust is deliberately not asked to consult
+        // catalogs here: our installer is signed in the build, and a catalog entry sitting
+        // on the shop's machine must never be able to vouch for it.
+        var signed = EmbeddedSignedProbe();
+        if (signed is null) return;
+
+        Check(Authenticode.IsSignatureValid(signed), $"{Path.GetFileName(signed)} verifies");
+        Check(Authenticode.SignerThumbprint(signed)?.Length == 40, "and its signer thumbprint reads back");
+
+        // The one that matters. Modify a byte and verification must fail - proving this
+        // checks the file's contents, not merely that a certificate is stapled to it.
+        // Reading the certificate alone would still happily name the original signer.
+        var tampered = Path.Combine(Path.GetTempPath(), $"stampezi-tampered-{Guid.NewGuid():N}.exe");
+        File.Copy(signed, tampered, overwrite: true);
+        try
+        {
+            using (var stream = File.Open(tampered, FileMode.Open, FileAccess.ReadWrite))
+            {
+                stream.Seek(stream.Length / 2, SeekOrigin.Begin);
+                var original = stream.ReadByte();
+                stream.Seek(-1, SeekOrigin.Current);
+                stream.WriteByte((byte)(original ^ 0xFF));
+            }
+
+            Check(!Authenticode.IsSignatureValid(tampered), "a modified copy stops verifying");
+        }
+        finally
+        {
+            File.Delete(tampered);
+        }
+    }
+
+    /// <summary>An installed file with an embedded signature, or null if none is around.</summary>
+    private static string? EmbeddedSignedProbe()
+    {
+        string[] candidates =
+        [
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe"),
+            Environment.ProcessPath ?? ""
+        ];
+
+        return candidates.FirstOrDefault(
+            path => path.Length > 0 && File.Exists(path) && Authenticode.IsSignatureValid(path));
+    }
+
     private static void CheckSetupIni()
     {
         var folder = Directory.CreateTempSubdirectory("stampezi-ini").FullName;

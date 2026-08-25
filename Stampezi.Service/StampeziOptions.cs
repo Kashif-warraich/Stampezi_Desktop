@@ -37,6 +37,13 @@ public sealed class StampeziOptions
     /// <summary>The retention actually applied, legacy key included.</summary>
     public int EffectiveRetentionMinutes => RetentionHours > 0 ? RetentionHours * 60 : RetentionMinutes;
     public int LicenseCheckIntervalHours { get; set; } = 12;
+
+    /// <summary>
+    /// Installs an update whose signature cannot be pinned, because this build carries no
+    /// expected certificate thumbprint yet. Testing only - it turns the update channel into
+    /// "run whatever the portal points at".
+    /// </summary>
+    public bool AllowUnsignedUpdates { get; set; }
     public int PollingIntervalSeconds { get; set; } = 10;
 
     /// <summary>Throws at startup rather than failing silently every polling cycle.</summary>

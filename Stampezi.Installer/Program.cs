@@ -173,7 +173,7 @@ void PrintUsage() => Console.WriteLine($"""
       --install-root <path>       default C:\Program Files\Stampezi
       --incoming <path>           default C:\Stampezi
       --retention-minutes <n>     default 30 (--retention-hours still accepted)
-      --license-check-hours <n>   default 12
+      --license-check-minutes <n> default 1 (--license-check-hours still accepted)
       --polling-seconds <n>       default 10
       --gui                       show the setup window (implied by a double-click)
       --force                     overwrite an existing setup.ini

@@ -61,6 +61,7 @@ public sealed class AgentUpdater(
 
     private readonly StampeziOptions _options = options.Value;
     private string? _scheduledVersion;
+    private Task? _running;
 
     /// <summary>The service runs from &lt;install root&gt;\backend, so the root is one level up.</summary>
     public static string InstallRoot =>
@@ -86,10 +87,22 @@ public sealed class AgentUpdater(
     }
 
     /// <summary>
-    /// Called from the licence check, which already carries the instruction. Never throws:
-    /// a failed update must not stop a shop receiving files.
+    /// Starts an update if one is due, and returns at once. Deliberately not awaited by the
+    /// licence check: the work below sits on a jitter delay and then pulls 230 MB, and with
+    /// a check interval measured in minutes that would silence the heartbeat for all of it.
     /// </summary>
-    public async Task ConsiderAsync(
+    public void Consider(
+        string? targetVersion, string? downloadUrl, string? sha256, CancellationToken stoppingToken)
+    {
+        if (!ShouldInstall(AgentVersion.Current, targetVersion)) return;
+        if (_scheduledVersion == targetVersion) return;      // Already queued this process.
+        if (_running is { IsCompleted: false }) return;       // One at a time.
+
+        _running = RunAsync(targetVersion, downloadUrl, sha256, stoppingToken);
+    }
+
+    /// <summary>Never throws: a failed update must not stop a shop receiving files.</summary>
+    private async Task RunAsync(
         string? targetVersion,
         string? downloadUrl,
         string? sha256,
@@ -97,9 +110,6 @@ public sealed class AgentUpdater(
     {
         try
         {
-            if (!ShouldInstall(AgentVersion.Current, targetVersion)) return;
-            if (_scheduledVersion == targetVersion) return;   // Already queued this process.
-
             if (string.IsNullOrWhiteSpace(downloadUrl) || string.IsNullOrWhiteSpace(sha256))
             {
                 logger.LogWarning("Update to {Version} offered without a URL or digest; ignoring.", targetVersion);
@@ -109,7 +119,12 @@ public sealed class AgentUpdater(
             logger.LogInformation(
                 "Update available: {Current} -> {Target}.", AgentVersion.Current, targetVersion);
 
-            var jitter = TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * MaxJitter.TotalMilliseconds);
+            // Never wider than the check interval itself: shops arrive spread across that
+            // window anyway, so spreading further only delays the rollout. It also keeps a
+            // one-minute test cadence from waiting half an hour to do anything.
+            var spread = TimeSpan.FromTicks(Math.Min(
+                MaxJitter.Ticks, TimeSpan.FromMinutes(_options.EffectiveLicenseCheckMinutes).Ticks));
+            var jitter = TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * spread.TotalMilliseconds);
             logger.LogInformation("Waiting {Minutes:F0} min before downloading.", jitter.TotalMinutes);
             await Task.Delay(jitter, cancellationToken);
 

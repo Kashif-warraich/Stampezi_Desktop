@@ -246,7 +246,7 @@ public static class Installer
         ShopLicence={o.ShopLicence}
         ApiBaseUrl={o.ApiBaseUrl}
         RetentionMinutes={o.RetentionMinutes}
-        LicenseCheckIntervalHours={o.LicenseCheckIntervalHours}
+        LicenseCheckIntervalMinutes={o.LicenseCheckIntervalMinutes}
         PollingIntervalSeconds={o.PollingIntervalSeconds}
 
         [StoragePaths]

@@ -6,7 +6,7 @@ namespace Stampezi.Service;
 
 public sealed class LicenseCheckService(
     IHttpClientFactory httpClientFactory,
-    IOptions<StampeziOptions> options,
+    IOptionsMonitor<StampeziOptions> options,
     LicenseCacheStore cache,
     AgentUpdater updater,
     ServiceEvents events,
@@ -25,11 +25,17 @@ public sealed class LicenseCheckService(
         [property: JsonPropertyName("downloadUrl")] string? DownloadUrl = null,
         [property: JsonPropertyName("sha256")] string? Sha256 = null);
 
-    private readonly StampeziOptions _options = options.Value;
+    // Monitor, not IOptions: setup.ini is reloadOnChange, and the interval below is a value
+    // that gets tuned. A captured .Value would pin whatever the file said at startup.
+    private StampeziOptions Options => options.CurrentValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(_options.LicenseCheckIntervalHours));
+        var interval = TimeSpan.FromMinutes(Options.EffectiveLicenseCheckMinutes);
+        logger.LogInformation(
+            "Licence and update check every {Minutes} minute(s); first one now.", interval.TotalMinutes);
+
+        using var timer = new PeriodicTimer(interval);
         do
         {
             try
@@ -46,6 +52,24 @@ public sealed class LicenseCheckService(
                 logger.LogWarning(e, "License check failed; keeping last known state.");
                 ReportCachedState();
             }
+
+            // PeriodicTimer.Period is settable, so an edited interval takes effect on the
+            // next tick instead of needing the service restarted. Guarded separately: a
+            // typo in the ini fails validation on read, and that must not stop the loop.
+            try
+            {
+                var current = TimeSpan.FromMinutes(Options.EffectiveLicenseCheckMinutes);
+                if (current != timer.Period)
+                {
+                    logger.LogInformation("Check interval is now {Minutes} minute(s).", current.TotalMinutes);
+                    timer.Period = current;
+                }
+            }
+            catch (Exception e)
+            {
+                logger.LogWarning(e, "Could not read the check interval; staying on {Minutes} min.",
+                    timer.Period.TotalMinutes);
+            }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
@@ -56,7 +80,7 @@ public sealed class LicenseCheckService(
             "api/license/check",
             new
             {
-                license = _options.ShopLicence,
+                license = Options.ShopLicence,
                 machineFingerprint = HardwareFingerprint.Compute(),
                 agentVersion = AgentVersion.Current
             },
@@ -92,10 +116,9 @@ public sealed class LicenseCheckService(
                 break;
         }
 
-        // Last, and only after the cache is saved: this can sit on a jitter delay for half
-        // an hour, and ends by scheduling a task that restarts this service.
-        await updater.ConsiderAsync(
-            result.TargetVersion, result.DownloadUrl, result.Sha256, cancellationToken);
+        // Deliberately not awaited - see AgentUpdater.Consider. With the check interval down
+        // in the minutes, waiting for a jitter delay here would stop the heartbeat for it.
+        updater.Consider(result.TargetVersion, result.DownloadUrl, result.Sha256, cancellationToken);
     }
 
     private void ReportCachedState()

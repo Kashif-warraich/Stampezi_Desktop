@@ -36,7 +36,24 @@ public sealed class StampeziOptions
 
     /// <summary>The retention actually applied, legacy key included.</summary>
     public int EffectiveRetentionMinutes => RetentionHours > 0 ? RetentionHours * 60 : RetentionMinutes;
-    public int LicenseCheckIntervalHours { get; set; } = 12;
+    /// <summary>
+    /// How often the portal is asked about the licence - and, riding along in that same
+    /// call, which build this shop should be running. Minutes, so a rollout can be watched
+    /// happening instead of waited out overnight.
+    /// </summary>
+    public int LicenseCheckIntervalMinutes { get; set; } = 1;
+
+    /// <summary>
+    /// What this was called before it was expressed in minutes. Still honoured when an ini
+    /// written by an older installer carries it, so an upgrade does not silently start
+    /// hitting the portal seven hundred times more often than the shop was configured for.
+    /// Zero = not set.
+    /// </summary>
+    public int LicenseCheckIntervalHours { get; set; }
+
+    /// <summary>The interval actually used, legacy key included.</summary>
+    public int EffectiveLicenseCheckMinutes =>
+        LicenseCheckIntervalHours > 0 ? LicenseCheckIntervalHours * 60 : LicenseCheckIntervalMinutes;
 
     /// <summary>
     /// Installs an update whose signature cannot be pinned, because this build carries no
@@ -58,7 +75,7 @@ public sealed class StampeziOptions
 
         if (string.IsNullOrWhiteSpace(StoragePaths.IncomingFolder))
             throw new InvalidOperationException("StoragePaths:IncomingFolder is not configured.");
-        if (PollingIntervalSeconds < 1 || EffectiveRetentionMinutes < 1 || LicenseCheckIntervalHours < 1)
+        if (PollingIntervalSeconds < 1 || EffectiveRetentionMinutes < 1 || EffectiveLicenseCheckMinutes < 1)
             throw new InvalidOperationException("Intervals and RetentionMinutes must be at least 1.");
     }
 }

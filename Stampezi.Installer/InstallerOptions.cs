@@ -13,7 +13,7 @@ public sealed class InstallerOptions
     public string InstallRoot { get; set; } = @"C:\Program Files\Stampezi";
     public string IncomingFolder { get; set; } = @"C:\Stampezi";
     public int RetentionMinutes { get; set; } = 30;
-    public int LicenseCheckIntervalHours { get; set; } = 12;
+    public int LicenseCheckIntervalMinutes { get; set; } = 1;
     public int PollingIntervalSeconds { get; set; } = 10;
 
     public bool Uninstall { get; set; }
@@ -77,7 +77,9 @@ public sealed class InstallerOptions
                 // The name this took before retention was expressed in minutes; still accepted
                 // so a shop's existing deployment script does not break on upgrade.
                 case "--retention-hours": options.RetentionMinutes = int.Parse(Next(args[i])) * 60; break;
-                case "--license-check-hours": options.LicenseCheckIntervalHours = int.Parse(Next(args[i])); break;
+                case "--license-check-minutes": options.LicenseCheckIntervalMinutes = int.Parse(Next(args[i])); break;
+                // The name this took before the interval was expressed in minutes.
+                case "--license-check-hours": options.LicenseCheckIntervalMinutes = int.Parse(Next(args[i])) * 60; break;
                 case "--polling-seconds": options.PollingIntervalSeconds = int.Parse(Next(args[i])); break;
                 case "--gui": options.Gui = true; break;
                 case "--uninstall": options.Uninstall = true; break;
@@ -120,7 +122,7 @@ public sealed class InstallerOptions
             throw new ArgumentException("--licence must be the shop's 10-digit licence number.");
         if (!Uri.IsWellFormedUriString(ApiBaseUrl, UriKind.Absolute))
             throw new ArgumentException("--api must be an absolute URL, e.g. https://portal.example.com");
-        if (RetentionMinutes < 1 || LicenseCheckIntervalHours < 1 || PollingIntervalSeconds < 1)
+        if (RetentionMinutes < 1 || LicenseCheckIntervalMinutes < 1 || PollingIntervalSeconds < 1)
             throw new ArgumentException("Intervals and retention must be at least 1.");
     }
 
@@ -139,7 +141,7 @@ public sealed class InstallerOptions
             $"--install-root \"{InstallRoot}\"",
             $"--incoming \"{IncomingFolder}\"",
             Uninstall ? "" : $"--retention-minutes {RetentionMinutes}",
-            Uninstall ? "" : $"--license-check-hours {LicenseCheckIntervalHours}",
+            Uninstall ? "" : $"--license-check-minutes {LicenseCheckIntervalMinutes}",
             Uninstall ? "" : $"--polling-seconds {PollingIntervalSeconds}",
             Force ? "--force" : "",
             // Carried over so a relaunch does not ask for elevation the caller opted out of.

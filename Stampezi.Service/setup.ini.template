@@ -9,8 +9,10 @@ ShopLicence=0000000000
 ; Swept every minute, so 30 means the file is gone within about 31.
 RetentionMinutes=30
 
-; How often the licence is re-checked against the portal.
-LicenseCheckIntervalHours=12
+; How often the licence is re-checked against the portal. The same call asks which build
+; this shop should be running, so this is also how quickly an update is picked up. Edits
+; here take effect on the next tick - no restart needed.
+LicenseCheckIntervalMinutes=1
 
 ; How often the portal is polled for new customer uploads.
 PollingIntervalSeconds=10

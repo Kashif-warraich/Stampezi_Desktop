@@ -341,7 +341,7 @@ public static class SelfCheck
                 ; comment line
                 ShopLicence=4821903775
                 RetentionMinutes=45
-                LicenseCheckIntervalHours=6
+                LicenseCheckIntervalMinutes=6
                 PollingIntervalSeconds=15
                 ApiBaseUrl=https://portal.example.com
 
@@ -357,7 +357,8 @@ public static class SelfCheck
             Check(options.ShopLicence == "4821903775", "licence number binds from the ini root");
             Check(options.RetentionMinutes == 45, "RetentionMinutes binds");
             Check(options.EffectiveRetentionMinutes == 45, "and is what cleanup applies");
-            Check(options.LicenseCheckIntervalHours == 6, "LicenseCheckIntervalHours binds");
+            Check(options.LicenseCheckIntervalMinutes == 6, "LicenseCheckIntervalMinutes binds");
+            Check(options.EffectiveLicenseCheckMinutes == 6, "and is what the check loop uses");
             Check(options.PollingIntervalSeconds == 15, "PollingIntervalSeconds binds");
             Check(options.StoragePaths.IncomingFolder == @"D:\Jobs", "[StoragePaths] section binds");
             Check(options.ApiBaseUrl == "https://portal.example.com", "ini can override ApiBaseUrl");
@@ -369,6 +370,7 @@ public static class SelfCheck
             File.WriteAllText(path, """
                 ShopLicence=4821903775
                 RetentionHours=72
+                LicenseCheckIntervalHours=8
                 """);
             var legacy = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
                 .AddIniFile(path, optional: false)
@@ -377,9 +379,13 @@ public static class SelfCheck
 
             Check(legacy.RetentionMinutes == 30, "a missing RetentionMinutes falls to the default");
             Check(legacy.EffectiveRetentionMinutes == 72 * 60, "but the legacy RetentionHours still wins");
+            Check(legacy.EffectiveLicenseCheckMinutes == 8 * 60, "and the legacy check interval too");
             Check(
                 new StampeziOptions().EffectiveRetentionMinutes == 30,
                 "and with neither key set, files go after 30 minutes");
+            Check(
+                new StampeziOptions().EffectiveLicenseCheckMinutes == 1,
+                "and the portal is checked every minute");
 
             options.ShopLicence = "12345";
             var rejected = false;

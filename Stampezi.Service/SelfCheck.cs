@@ -262,6 +262,7 @@ public static class SelfCheck
         Check(xml.Contains("<RunLevel>HighestAvailable</RunLevel>"),
             "runs elevated, with no UAC prompt to wait for");
         Check(xml.Contains("StampeziSetup-1.0.1.exe"), "action points at the downloaded installer");
+        Check(xml.Contains("update.log"), "and redirects the installer's output to a log");
         Check(!xml.Contains("--force"), "never --force: that would overwrite the shop's setup.ini");
         Check(!xml.Contains("--gui"), "never --gui: nobody is there to click it");
         Check(xml.Contains("<EndBoundary>"),

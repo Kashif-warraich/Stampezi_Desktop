@@ -1,10 +1,18 @@
 using System.Diagnostics;
+using System.ServiceProcess;
 
 namespace Stampezi.Installer;
 
 /// <summary>
-/// sc.exe rather than P/Invoke to the service control manager: the same commands an admin
-/// would type, and the output is worth showing when something goes wrong.
+/// Creating, reconfiguring and deleting the service is sc.exe - the same commands an admin
+/// would type, and only its exit code is ever read.
+///
+/// Anything that asks about STATE goes through ServiceController instead. sc.exe answers
+/// that question in prose, and prose is localised: where an English Windows prints
+/// "STATE : 1 STOPPED", another prints "STATO : 1 ARRESTATO". The old code looked for the
+/// word "STATE", found nothing, and reported "unknown" on every poll - so an automatic
+/// update waited out its entire timeout and then aborted with the service already stopped.
+/// ServiceControllerStatus is an enum; there is no wording to get wrong.
 /// </summary>
 public static class ServiceControl
 {
@@ -12,13 +20,19 @@ public static class ServiceControl
     private const string DisplayName = "Stampezi Service";
     private const string Description = "Collects customer uploads and checks the Stampezi licence.";
 
-    public static bool Exists() => Run("query", ServiceName).ExitCode == 0;
+    // Generous on purpose. This runs unattended during an automatic update, and giving up
+    // early aborts the install with the service already stopped - the worst outcome there
+    // is. A healthy service stops in about five seconds; the rest is headroom for a shop PC
+    // that is busy or slow.
+    private static readonly TimeSpan StateTimeout = TimeSpan.FromSeconds(120);
 
+    public static bool Exists() => Find() is not null;
+
+    /// <summary>The current status, for the log. "not installed" when there is no service.</summary>
     public static string QueryState()
     {
-        var result = Run("query", ServiceName);
-        var line = result.Output.Split('\n').FirstOrDefault(l => l.Contains("STATE"));
-        return line?.Split(':').Last().Trim() ?? "unknown";
+        using var controller = Find();
+        return controller?.Status.ToString() ?? "not installed";
     }
 
     public static void Create(string exePath)
@@ -36,28 +50,49 @@ public static class ServiceControl
 
     public static void Start()
     {
-        Check(Run("start", ServiceName), "start the service");
-        WaitForState("RUNNING");
+        using var controller = Find()
+            ?? throw new InvalidOperationException($"{ServiceName} is not installed.");
+
+        if (controller.Status != ServiceControllerStatus.Running) controller.Start();
+        WaitFor(controller, ServiceControllerStatus.Running);
     }
 
     public static void StopIfRunning()
     {
-        if (!Exists() || QueryState().Contains("STOPPED")) return;
-        Run("stop", ServiceName);   // Already-stopped is not an error worth failing on.
-        WaitForState("STOPPED");
+        using var controller = Find();
+        if (controller is null || controller.Status == ServiceControllerStatus.Stopped) return;
+
+        if (controller.CanStop && controller.Status != ServiceControllerStatus.StopPending)
+        {
+            // Already stopping, or stopped between the check and here: not an error worth
+            // failing on, and the wait below still has to happen either way.
+            try { controller.Stop(); }
+            catch (InvalidOperationException) { }
+        }
+
+        WaitFor(controller, ServiceControllerStatus.Stopped);
     }
 
     public static void Delete() => Check(Run("delete", ServiceName), "delete the service");
 
-    private static void WaitForState(string state)
+    private static ServiceController? Find() =>
+        ServiceController.GetServices().FirstOrDefault(
+            service => string.Equals(service.ServiceName, ServiceName, StringComparison.OrdinalIgnoreCase));
+
+    private static void WaitFor(ServiceController controller, ServiceControllerStatus status)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline)
+        try
         {
-            if (QueryState().Contains(state)) return;
-            Thread.Sleep(500);
+            controller.WaitForStatus(status, StateTimeout);
         }
-        throw new InvalidOperationException($"{ServiceName} did not reach {state} within 30s.");
+        catch (System.ServiceProcess.TimeoutException)
+        {
+            // Says what it actually is, not merely what it failed to become.
+            controller.Refresh();
+            throw new InvalidOperationException(
+                $"{ServiceName} did not reach {status} within {StateTimeout.TotalSeconds:F0}s "
+                + $"(it is {controller.Status}).");
+        }
     }
 
     private static void Check((int ExitCode, string Output) result, string what)

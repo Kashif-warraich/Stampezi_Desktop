@@ -4,9 +4,9 @@
 
 .DESCRIPTION
     Publishing a release does NOT roll it out. Shops stay on whatever they were targeted at
-    until someone selects them in the portal (Shops -> batch action -> Set target version)
-    and points them at this build. That separation is deliberate: it is what lets a release
-    go to two shops on Monday and the other ninety-eight on Wednesday.
+    until someone selects them in the portal (Releases -> this version -> Roll out -> tick
+    the shops -> Apply) and points them at this build. That separation is deliberate: it is
+    what lets a release go to two shops on Monday and the other ninety-eight on Wednesday.
 
     The 230 MB installer goes straight to R2 with a presigned PUT. It never passes through
     the Rails app, which is on a web dyno with neither the time nor the memory for it.
@@ -79,4 +79,5 @@ if ($published.prunedCount -gt 0) {
     Write-Host "Pruned $($published.prunedCount) old build(s) from R2." -ForegroundColor Green
 }
 Write-Host ""
-Write-Host "No shop will take it yet. In the portal: Shops -> select a few -> Set target version." -ForegroundColor Yellow
+Write-Host "No shop will take it yet, and 'Shops on it' will read 0 until you roll it out." -ForegroundColor Yellow
+Write-Host "In the portal: Releases -> $version -> Roll out -> tick the shops -> Apply." -ForegroundColor Yellow

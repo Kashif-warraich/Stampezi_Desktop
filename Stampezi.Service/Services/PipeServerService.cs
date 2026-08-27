@@ -93,7 +93,10 @@ public sealed class PipeServerService(
                 {
                     await AcceptOneAsync(stoppingToken);
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                // Anything at all once we are stopping: cancellation surfaces here as
+                // OperationCanceled, ObjectDisposed or IOException depending on which layer
+                // noticed first, and all three mean the same thing.
+                catch (Exception) when (stoppingToken.IsCancellationRequested)
                 {
                     break;
                 }
@@ -150,7 +153,14 @@ public sealed class PipeServerService(
 
         try
         {
-            await stream.WaitForConnectionAsync(stoppingToken);
+            // Cancelling the token does not reliably break an overlapped ConnectNamedPipe;
+            // disposing the stream does. The registration is scoped to the wait, so once a
+            // notifier is connected the handle is the client's problem again.
+            await using (stoppingToken.Register(
+                static state => ((NamedPipeServerStream)state!).Dispose(), stream))
+            {
+                await stream.WaitForConnectionAsync(stoppingToken);
+            }
         }
         catch
         {

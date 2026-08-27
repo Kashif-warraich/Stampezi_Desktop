@@ -42,9 +42,12 @@
     <SignToolArgs Condition="'$(SignToolArgs)' == '' and '$(SigningCertThumbprint)' != ''">/sha1 $(SigningCertThumbprint)</SignToolArgs>
     <!-- Timestamped, so the signature outlives the certificate rather than expiring with it. -->
     <SignTimestampUrl Condition="'$(SignTimestampUrl)' == ''">http://timestamp.digicert.com</SignTimestampUrl>
-    <AssemblyVersion>1.0.0</AssemblyVersion>
-    <FileVersion>1.0.0</FileVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Reading a service's state as an enum instead of parsing localised console output. -->
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+  </ItemGroup>
 
   <Target Name="ResolveSignTool" Condition="'$(SignToolArgs)' != '' and '$(SignToolPath)' == ''">
     <ItemGroup>

@@ -73,6 +73,15 @@ public sealed class AgentUpdater(
         "Stampezi", "update");
 
     /// <summary>
+    /// Where the installer's own output goes when the scheduled task runs it. Nobody is
+    /// watching that console, and without this a failed update leaves the service stopped
+    /// and no way at all to find out why.
+    /// </summary>
+    public static string UpdateLogPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "Stampezi", "logs", "update.log");
+
+    /// <summary>
     /// Difference, not "newer". The portal decides what a shop runs, so pointing it at an
     /// older release is how a bad build gets pulled back - and a &lt; comparison would refuse
     /// to do it. Anything unparsable is ignored rather than guessed at.
@@ -281,8 +290,13 @@ public sealed class AgentUpdater(
         var start = DateTime.Now.AddMinutes(1);
         definition.Triggers.Add(new TimeTrigger(start) { EndBoundary = start.AddMinutes(30) });
 
+        // cmd.exe rather than the installer directly: Task Scheduler cannot redirect a
+        // process's output, so run it through a shell that can. The nested quoting is cmd's
+        // rule - the whole command is wrapped once more when its first token is quoted.
         definition.Actions.Add(new ExecAction(
-            $"\"{installerPath}\"", arguments, Path.GetDirectoryName(installerPath)));
+            "cmd.exe",
+            $"/c \"\"{installerPath}\" {arguments} > \"{UpdateLogPath}\" 2>&1\"",
+            Path.GetDirectoryName(installerPath)));
 
         definition.Settings.DisallowStartIfOnBatteries = false;
         definition.Settings.StopIfGoingOnBatteries = false;

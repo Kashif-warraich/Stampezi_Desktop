@@ -7,7 +7,7 @@
       and a rollout looks finished when it is not. Bump this and nothing else to cut a
       release, then publish it with tools\publish-release.ps1.
     -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Company>Stampezi</Company>
     <Product>Stampezi</Product>
   </PropertyGroup>

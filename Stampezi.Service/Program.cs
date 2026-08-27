@@ -8,6 +8,13 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddWindowsService(options => options.ServiceName = "Stampezi");
 
+// The default is 30 seconds, and a hosted service that does not return on cancellation
+// makes the host wait every one of them before killing itself. That is not academic: the
+// updater stops this service before replacing its exe, and an installer that waits 30s to
+// see STOPPED gave up first - the update aborted, every time, on every shop. Nothing here
+// has cleanup worth more than a few seconds.
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
+
 // Per-shop settings, editable on the shop PC without touching the published app. Added last
 // so it overrides appsettings.json. reloadOnChange: an edit takes effect on the next cycle.
 // Optional so a dev machine still starts; Validate() then fails loudly on a missing licence.

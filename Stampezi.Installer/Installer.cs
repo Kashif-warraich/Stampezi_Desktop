@@ -26,13 +26,48 @@ public static class Installer
         log($"  licence {o.ShopLicence}   portal {o.ApiBaseUrl}");
         log("");
 
-        // Stop first: the service exe cannot be replaced while it is running.
-        if (!o.StageOnly && ServiceControl.Exists())
-        {
-            log($"  stopping {ServiceControl.ServiceName} (upgrade)");
-            ServiceControl.StopIfRunning();
-        }
+        // Stop first: the service exe cannot be replaced while it is running. Inside the try,
+        // because stopping is itself a step that can fail - and when it does, it has already
+        // asked the service to stop, so leaving it there is the one outcome to avoid.
+        var stoppedForUpgrade = !o.StageOnly && ServiceControl.Exists();
 
+        try
+        {
+            if (stoppedForUpgrade)
+            {
+                log($"  stopping {ServiceControl.ServiceName} (upgrade)");
+                ServiceControl.StopIfRunning();
+            }
+
+            InstallFiles(o, log);
+        }
+        catch
+        {
+            // Everything from here on runs with the shop's service already stopped. An
+            // automatic update that fails and leaves it stopped takes the shop offline with
+            // no way back in - nobody is at that PC, and the service is what would have
+            // fetched the fix. An update that achieves nothing is a nuisance; one that
+            // silently kills the agent is a callout.
+            if (stoppedForUpgrade)
+            {
+                log("  install failed - restarting the previous version");
+                try
+                {
+                    ServiceControl.Start();
+                    log($"  state   {ServiceControl.QueryState()}");
+                }
+                catch (Exception e)
+                {
+                    log($"  could not restart the service: {e.Message}");
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private static void InstallFiles(InstallerOptions o, Action<string> log)
+    {
         foreach (var folder in new[] { o.InstallRoot, o.BackendDir, o.FrontendDir,
                                        Path.GetDirectoryName(o.IniPath)!, o.IncomingFolder })
         {

@@ -249,6 +249,13 @@ public static class Installer
         LicenseCheckIntervalMinutes={o.LicenseCheckIntervalMinutes}
         PollingIntervalSeconds={o.PollingIntervalSeconds}
 
+        ; No signing certificate exists yet, so AgentUpdater.ExpectedSignerThumbprint is empty
+        ; and updates would otherwise download 230 MB and then refuse to install. Until the
+        ; certificate arrives, a shop trusts whatever the portal points it at.
+        ; Delete this line - and the key from every deployed ini - once the thumbprint is
+        ; pinned. Not urgent: a pinned build ignores this flag entirely (see IsTrusted).
+        AllowUnsignedUpdates=true
+
         [StoragePaths]
         IncomingFolder={o.IncomingFolder}
 

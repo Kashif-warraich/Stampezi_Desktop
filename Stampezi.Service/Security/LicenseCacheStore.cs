@@ -29,7 +29,8 @@ public sealed class LicenseCacheStore
     /// <summary>
     /// %ProgramData%\Stampezi\data, beside the logs. Machine-wide service state, writable by
     /// the service account, and outside the install root so an upgrade that re-extracts the
-    /// payload cannot wipe it - and so the uninstaller's --remove-logs really does remove it.
+    /// payload cannot wipe it - while an uninstall, which deletes all of %ProgramData%\Stampezi,
+    /// still does.
     /// </summary>
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),

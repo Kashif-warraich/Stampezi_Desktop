@@ -64,6 +64,59 @@ internal static class FileAlert
             _open.ShowBlocking();
         });
     }
+
+    private static FileAlertForm? _licence;
+
+    /// <summary>
+    /// The licence alert: the same sheet and card as a new file, kept apart from it so a file
+    /// arriving never overwrites the licence message. One still open in the same colour is
+    /// updated and brought back to the front rather than stacked; a change of colour replaces it.
+    /// </summary>
+    public static void ShowLicence(string heading, string detail, AlertColours colours)
+    {
+        if (_marshal is not { IsDisposed: false }) return;
+
+        _marshal.BeginInvoke(() =>
+        {
+            if (_licence is { IsDisposed: false } open)
+            {
+                if (open.Colours == colours)
+                {
+                    open.SetMessage(heading, detail);
+                    open.Reassert();
+                    return;
+                }
+
+                open.Close();
+            }
+
+            var form = new FileAlertForm(heading, detail, colours);
+            // Only clears the field if it still points here: the replaced form closes after
+            // its successor is already stored.
+            form.FormClosed += (_, _) => { if (_licence == form) _licence = null; };
+            _licence = form;
+            form.ShowBlocking();
+        });
+    }
+}
+
+/// <summary>
+/// The card's colours. White card throughout; the accent is the top band, the heading and the
+/// main button. Light is pale enough that its heading and button text must be dark.
+/// </summary>
+internal sealed record AlertColours(Color Accent, Color Hover, Color Heading, Color ButtonText)
+{
+    public static readonly AlertColours Blue = new(
+        Color.FromArgb(15, 108, 189), Color.FromArgb(11, 90, 158), Color.FromArgb(15, 108, 189), Color.White);
+
+    public static readonly AlertColours Light = new(
+        Color.FromArgb(247, 214, 110), Color.FromArgb(240, 199, 72), Color.FromArgb(138, 104, 0), Color.FromArgb(32, 32, 32));
+
+    public static readonly AlertColours Amber = new(
+        Color.FromArgb(230, 126, 0), Color.FromArgb(196, 107, 0), Color.FromArgb(196, 107, 0), Color.White);
+
+    public static readonly AlertColours Red = new(
+        Color.FromArgb(196, 43, 28), Color.FromArgb(164, 36, 23), Color.FromArgb(196, 43, 28), Color.White);
 }
 
 /// <summary>
@@ -129,11 +182,11 @@ internal sealed class AlertOverlay : Form
 
 internal sealed class FileAlertForm : Form
 {
-    private static readonly Color Accent = Color.FromArgb(15, 108, 189);
-    private static readonly Color AccentHover = Color.FromArgb(11, 90, 158);
     private static readonly Color Line = Color.FromArgb(225, 225, 225);
 
-    private readonly string _incomingFolder;
+    public AlertColours Colours { get; }
+    // Null for a licence alert: there is no folder to open, just the one button to close it.
+    private readonly string? _incomingFolder;
     private readonly List<string> _files = [];
     private readonly Label _heading = new();
     private readonly Label _detail = new();
@@ -143,10 +196,22 @@ internal sealed class FileAlertForm : Form
     // means the alert cannot be buried by something that appears after it.
     private readonly System.Windows.Forms.Timer _stayOnTop = new() { Interval = 2000 };
 
-    public FileAlertForm(string fileName, string incomingFolder)
+    public FileAlertForm(string fileName, string incomingFolder) : this(AlertColours.Blue, incomingFolder)
     {
-        _incomingFolder = incomingFolder;
         _files.Add(fileName);
+        Render();
+    }
+
+    public FileAlertForm(string heading, string detail, AlertColours colours)
+        : this(colours, incomingFolder: null)
+    {
+        SetMessage(heading, detail);
+    }
+
+    private FileAlertForm(AlertColours colours, string? incomingFolder)
+    {
+        Colours = colours;
+        _incomingFolder = incomingFolder;
 
         Text = "Stampezi";
         ClientSize = new Size(460, 232);
@@ -160,7 +225,6 @@ internal sealed class FileAlertForm : Form
         Font = new Font("Segoe UI", 9F);
 
         BuildContent();
-        Render();
 
         _stayOnTop.Tick += (_, _) => KeepInFront();
     }
@@ -171,13 +235,13 @@ internal sealed class FileAlertForm : Form
         {
             Location = new Point(0, 0),
             Size = new Size(ClientSize.Width, 4),
-            BackColor = Accent,
+            BackColor = Colours.Accent,
         };
 
         _heading.Location = new Point(28, 34);
         _heading.Size = new Size(404, 34);
         _heading.Font = new Font("Segoe UI Semibold", 15F);
-        _heading.ForeColor = Accent;
+        _heading.ForeColor = Colours.Heading;
 
         _detail.Location = new Point(28, 74);
         _detail.Size = new Size(404, 78);
@@ -193,18 +257,30 @@ internal sealed class FileAlertForm : Form
             BackColor = Line,
         };
 
+        Controls.AddRange([band, _heading, _detail, rule]);
+
+        if (_incomingFolder is null)
+        {
+            var ok = Button("OK", primary: true, new Point(332, 184));
+            ok.Click += (_, _) => Close();
+            Controls.Add(ok);
+            AcceptButton = ok;
+            CancelButton = ok;   // Esc dismisses it.
+            return;
+        }
+
         var open = Button("Open folder", primary: true, new Point(212, 184));
         open.Click += (_, _) => OpenFolder();
 
         var close = Button("Close", primary: false, new Point(332, 184));
         close.Click += (_, _) => Close();
 
-        Controls.AddRange([band, _heading, _detail, rule, open, close]);
+        Controls.AddRange([open, close]);
         AcceptButton = open;
         CancelButton = close;   // Esc dismisses it.
     }
 
-    private static Button Button(string text, bool primary, Point location)
+    private Button Button(string text, bool primary, Point location)
     {
         var button = new Button
         {
@@ -212,15 +288,15 @@ internal sealed class FileAlertForm : Form
             Location = location,
             Size = new Size(112, 34),
             FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Accent : Color.White,
-            ForeColor = primary ? Color.White : Color.FromArgb(32, 32, 32),
+            BackColor = primary ? Colours.Accent : Color.White,
+            ForeColor = primary ? Colours.ButtonText : Color.FromArgb(32, 32, 32),
             Cursor = Cursors.Hand,
             UseVisualStyleBackColor = false,
         };
 
         button.FlatAppearance.BorderSize = primary ? 0 : 1;
         button.FlatAppearance.BorderColor = Line;
-        if (primary) button.FlatAppearance.MouseOverBackColor = AccentHover;
+        if (primary) button.FlatAppearance.MouseOverBackColor = Colours.Hover;
         return button;
     }
 
@@ -240,6 +316,12 @@ internal sealed class FileAlertForm : Form
     {
         _files.Add(fileName);
         Render();
+    }
+
+    public void SetMessage(string heading, string detail)
+    {
+        _heading.Text = heading;
+        _detail.Text = detail;
     }
 
     private void Render()
@@ -305,6 +387,8 @@ internal sealed class FileAlertForm : Form
 
     private void OpenFolder()
     {
+        if (_incomingFolder is null) return;
+
         try
         {
             Directory.CreateDirectory(_incomingFolder);

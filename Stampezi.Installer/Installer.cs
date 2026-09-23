@@ -148,43 +148,68 @@ public static class Installer
             log($"  absent  {ServiceControl.ServiceName}");
         }
 
-        // The service registers this at runtime, so uninstall has to take it away again or it
-        // stays behind pointing at a deleted exe.
-        var task = Run("schtasks.exe", "/delete", "/tn", NotifierTask, "/f");
-        log(task == 0 ? $"  deleted scheduled task \"{NotifierTask}\""
-                      : $"  absent  scheduled task \"{NotifierTask}\"");
+        // The service registers both at runtime, so uninstall has to take them away again or
+        // they stay behind pointing at a deleted exe.
+        foreach (var name in new[] { NotifierTask, UpdateTask })
+        {
+            var task = Run("schtasks.exe", "/delete", "/tn", name, "/f");
+            log(task == 0 ? $"  deleted scheduled task \"{name}\""
+                          : $"  absent  scheduled task \"{name}\"");
+        }
 
         if (StopNotifier() > 0) log("  stopped Stampezi.Notifier");
 
-        if (Directory.Exists(o.InstallRoot))
-        {
-            DeleteTree(o.InstallRoot);
-            log($"  deleted {o.InstallRoot}");
-        }
+        // Everything goes: program files, logs, licence cache, downloaded updates, customer
+        // files, and each user's notifier log.
+        DeleteIfPresent(o.InstallRoot, log);
+        DeleteIfPresent(LogRoot, log);
 
-        if (o.RemoveLogs && Directory.Exists(LogRoot))
-        {
-            DeleteTree(LogRoot);
-            log($"  deleted {LogRoot}");
-        }
-        else if (Directory.Exists(LogRoot))
-        {
-            log($"  kept    {LogRoot} (logs and licence cache; --remove-logs to delete)");
-        }
+        if (IsSafeToWipe(o.IncomingFolder)) DeleteIfPresent(o.IncomingFolder, log);
+        else log($"  kept    {o.IncomingFolder} (a system or profile folder, not Stampezi's own)");
 
-        if (o.RemoveIncomingFolder && Directory.Exists(o.IncomingFolder))
-        {
-            DeleteTree(o.IncomingFolder);
-            log($"  deleted {o.IncomingFolder}");
-        }
-        else if (Directory.Exists(o.IncomingFolder))
-        {
-            var count = Directory.GetFiles(o.IncomingFolder).Length;
-            log($"  kept    {o.IncomingFolder} ({count} customer file(s); --remove-incoming to delete)");
-        }
+        foreach (var profile in Directory.GetDirectories(UsersRoot))
+            DeleteIfPresent(Path.Combine(profile, "AppData", "Local", "Stampezi"), log);
 
         log("");
         log("Uninstalled.");
+    }
+
+    /// <summary>Registered by the service's AgentUpdater to run a downloaded setup.</summary>
+    private const string UpdateTask = "Stampezi Update";
+
+    /// <summary>C:\Users, found from this user's own profile rather than assumed.</summary>
+    private static string UsersRoot =>
+        Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))!;
+
+    private static void DeleteIfPresent(string folder, Action<string> log)
+    {
+        if (!Directory.Exists(folder)) return;
+        DeleteTree(folder);
+        log($"  deleted {folder}");
+    }
+
+    /// <summary>
+    /// The incoming folder comes from setup.ini, which a person can edit. Pointed at a drive
+    /// or a profile, a recursive delete would take the whole PC's files with it, so refuse
+    /// anything that is not a folder of its own.
+    /// </summary>
+    public static bool IsSafeToWipe(string folder)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (string.Equals(full, Path.TrimEndingDirectorySeparator(Path.GetPathRoot(full)!), StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var protectedFolders = new[]
+        {
+            Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData,
+            Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Desktop,
+            Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.CommonDesktopDirectory,
+            Environment.SpecialFolder.CommonDocuments,
+        }.Select(Environment.GetFolderPath).Append(UsersRoot);
+
+        return !protectedFolders.Any(p => p.Length > 0 && string.Equals(
+            Path.TrimEndingDirectorySeparator(p), full, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

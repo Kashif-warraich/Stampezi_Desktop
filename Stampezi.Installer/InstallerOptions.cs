@@ -25,8 +25,6 @@ public sealed class InstallerOptions
     /// </summary>
     public bool StageOnly { get; set; }
     public bool NoElevate { get; set; }
-    public bool RemoveIncomingFolder { get; set; }
-    public bool RemoveLogs { get; set; }
     public bool Help { get; set; }
 
     /// <summary>
@@ -86,8 +84,9 @@ public sealed class InstallerOptions
                 case "--stage-only": options.StageOnly = true; break;
                 case "--force": options.Force = true; break;
                 case "--no-elevate": options.NoElevate = true; break;
-                case "--remove-incoming": options.RemoveIncomingFolder = true; break;
-                case "--remove-logs": options.RemoveLogs = true; break;
+                // Uninstall now always removes everything; still accepted so an existing
+                // script does not fail on them.
+                case "--remove-incoming" or "--remove-logs": break;
                 case "-h" or "--help" or "/?": options.Help = true; break;
                 default: throw new ArgumentException($"Unknown argument: {args[i]}");
             }
@@ -100,8 +99,7 @@ public sealed class InstallerOptions
 
     /// <summary>
     /// setup.ini is the only record of where a custom install put customer files. Read it so
-    /// an uninstall reports - and with --remove-incoming deletes - the folder actually in use
-    /// rather than the default. A regex, not the INI configuration provider: one key, and the
+    /// an uninstall deletes the folder actually in use rather than the default. A regex, not the INI configuration provider: one key, and the
     /// installer carries no configuration packages.
     /// </summary>
     public void ReadIncomingFolderFromIni()
@@ -147,7 +145,5 @@ public sealed class InstallerOptions
             // Carried over so a relaunch does not ask for elevation the caller opted out of.
             NoElevate ? "--no-elevate" : "",
             StageOnly ? "--stage-only" : "",
-            RemoveIncomingFolder ? "--remove-incoming" : "",
-            RemoveLogs ? "--remove-logs" : "",
         }.Where(part => part.Length > 0));
 }

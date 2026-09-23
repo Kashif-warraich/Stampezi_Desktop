@@ -28,6 +28,9 @@
     <!-- StampeziSetup.exe lands in <solution>\setup, from Visual Studio and from
          `dotnet publish` alike. An explicit -o still wins. -->
     <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\setup\</PublishDir>
+    <!-- setup\ holds the one exe to hand out; the .pdb stays in bin\. Visual Studio's Start
+         opens that folder rather than running setup (Properties\launchSettings.json). -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
 
     <PayloadDir>$(MSBuildThisFileDirectory)obj\payload</PayloadDir>
     <PayloadZip>$(MSBuildThisFileDirectory)obj\Stampezi.payload.zip</PayloadZip>
@@ -63,8 +66,8 @@
   <!--
     Publishes the service and the notifier, zips them as backend\ and frontend\, and embeds the
     zip in this exe. Release only: a Debug build stays fast for compile checks and produces an
-    exe that reports it carries no payload. Build the real installer with
-    `dotnet publish Stampezi.Installer -c Release -o dist`.
+    exe that reports it carries no payload. A Release build then publishes the setup (see
+    PublishSetupOnReleaseBuild below).
   -->
   <Target Name="EmbedStampeziPayload" BeforeTargets="PrepareForBuild" DependsOnTargets="ResolveSignTool" Condition="'$(Configuration)' == 'Release'">
     <!--
@@ -72,6 +75,9 @@
       notifier's PRI files open, and the nested publish then dies with MakePri PRI175
       "used by another process".
     -->
+    <!-- Emptied first: publish only adds and overwrites, so a file an app stopped shipping
+         would otherwise ride along in every installer from then on. -->
+    <RemoveDir Directories="$(PayloadDir)" />
     <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\Stampezi.Service\Stampezi.Service.csproj&quot; -c Release -r win-x64 --self-contained true -o &quot;$(PayloadDir)\backend&quot; -nodeReuse:false" />
     <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\Stampezi.Notifier\Stampezi.Notifier.csproj&quot; -c Release -r win-x64 --self-contained true -o &quot;$(PayloadDir)\frontend&quot; -nodeReuse:false" />
 
@@ -99,6 +105,18 @@
     <ItemGroup>
       <EmbeddedResource Include="$(PayloadZip)" LogicalName="Stampezi.payload.zip" />
     </ItemGroup>
+  </Target>
+
+  <!--
+    A Release build is the setup: it goes on to publish, so Build in Visual Studio (or
+    `dotnet build -c Release`) leaves setup\StampeziSetup.exe without a separate Publish step.
+    NoBuild reuses what was just built instead of building (and embedding) it all again.
+    Skipped inside a publish, which would otherwise publish twice.
+  -->
+  <Target Name="PublishSetupOnReleaseBuild" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(_IsPublishing)' != 'true' and '$(NoBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="NoBuild=true;_IsPublishing=true" />
+    <Message Importance="high" Text="Setup: $([System.IO.Path]::GetFullPath('$(PublishDir)StampeziSetup.exe'))" />
   </Target>
 
   <!-- The installer itself, after PublishSingleFile has written it. -->

@@ -2,43 +2,16 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- 10.0.19041.0 is the floor for Windows App SDK app notifications. -->
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- The new-file alert is a real window, centred and focused, not a corner toast. -->
+    <!-- Every alert is a real window, centred and focused, not a corner toast. -->
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
     <Nullable>enable</Nullable>
-    <!-- Unpackaged (plain exe copied to the shop PC): no MSIX identity. -->
-    <WindowsPackageType>None</WindowsPackageType>
-    <!-- Carry the Windows App SDK runtime in the publish output instead of relying on the
-         machine-wide Windows App Runtime being installed. Without this, publish ships only
-         the bootstrapper and the notifier fails to start on a clean PC. -->
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <!-- RuntimeIdentifier pins the architecture; no <Platforms>x64</Platforms> here, so the
          project keeps its Any CPU configurations and matches the solution mappings. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.4.0" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!--
-      The self-contained Windows App SDK copy is missing this one file - the SDK's own
-      targets do not lay it down - and AppNotificationManager.Register() then throws
-      COMException 0x8007007E "Unable to load resource dll", killing the notifier before it
-      shows anything. Taken from the 2.4.0 runtime package; keep it in step with the
-      Microsoft.WindowsAppSDK version above.
-    -->
-    <!-- Update, not Include: the SDK already globs the file in as None, and a second
-         Include would be a duplicate whose metadata is ignored. -->
-    <None Update="runtime\Microsoft.WindowsAppRuntime.Insights.Resource.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          Link="Microsoft.WindowsAppRuntime.Insights.Resource.dll" />
-  </ItemGroup>
 
 </Project>

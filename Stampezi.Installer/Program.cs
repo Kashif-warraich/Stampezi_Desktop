@@ -16,6 +16,16 @@ catch (Exception e)
     return 2;
 }
 
+// The temp copy an uninstall runs from (see RelaunchFromTemp) cannot delete itself while
+// running, so it leaves a short-lived cmd behind to do it once this process has gone.
+if (Path.GetFileName(Environment.ProcessPath!).StartsWith("StampeziUninstall-", StringComparison.OrdinalIgnoreCase))
+    AppDomain.CurrentDomain.ProcessExit += (_, _) => Process.Start(new ProcessStartInfo("cmd.exe")
+    {
+        Arguments = $"/c ping 127.0.0.1 -n 4 >nul & del /f /q \"{Environment.ProcessPath}\"",
+        UseShellExecute = false,
+        CreateNoWindow = true,
+    })?.Dispose();
+
 if (options.Help)
 {
     PrintUsage();
@@ -117,7 +127,7 @@ int RelaunchFromTemp(InstallerOptions o)
     // Deliberately not waiting: this process holds the lock on its own exe inside the folder
     // the copy is about to delete. Exiting now is what releases it. The copy stops the service
     // first, which takes seconds, and Installer.DeleteTree retries anyway.
-    // The copy cannot delete itself while running; the next uninstall sweeps it.
+    // The copy deletes itself on exit; the sweep above catches any that could not.
     return 0;
 }
 
@@ -165,7 +175,7 @@ void PrintUsage() => Console.WriteLine($"""
       StampeziSetup.exe --licence 2162783415
 
     Installing leaves an Uninstall.exe in the install folder: double-click it for the same
-    window in uninstall mode, or run it with --remove-incoming / --remove-logs.
+    window in uninstall mode, or run it with --uninstall from a script.
 
     Options
       --licence <10 digits>       the shop's licence number, from the portal
@@ -179,10 +189,9 @@ void PrintUsage() => Console.WriteLine($"""
       --force                     overwrite an existing setup.ini
       --stage-only                unpack files and setup.ini, leave the service alone
       --no-elevate                do not self-elevate (use from an elevated shell)
-      --uninstall                 remove the service, the task and the files
-                                  (or run Uninstall.exe from the install folder)
-      --remove-incoming           with --uninstall, also delete customer files
-      --remove-logs               with --uninstall, also delete logs and the licence cache
+      --uninstall                 remove everything: the service, both scheduled tasks,
+                                  the program files, logs, the licence cache and the
+                                  customer files (or run Uninstall.exe from the folder)
     """);
 
 partial class Program

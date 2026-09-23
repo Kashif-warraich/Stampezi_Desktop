@@ -11,6 +11,9 @@
   <ItemGroup>
     <!-- Shipped with the app so deployment is "copy this into ini\ and edit it". -->
     <Content Include="setup.ini.template" CopyToOutputDirectory="PreserveNewest" />
+    <!-- F5 in Visual Studio runs against this (see launchSettings.json); never published. -->
+    <Content Include="setup.dev.ini" Condition="'$(Configuration)' == 'Debug'"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "Open setup folder": {
+      "commandName": "Executable",
+      "executablePath": "explorer.exe",
+      "commandLineArgs": "\"$(ProjectDir)..\\setup\""
+    }
+  }
+}

@@ -28,8 +28,6 @@ public sealed class InstallerForm : Form
     private readonly Button _action = new();
     private readonly Button _close = new();
     private readonly Label _status = new();
-    private readonly CheckBox _removeIncoming = new();
-    private readonly CheckBox _removeLogs = new();
 
     // One timer, only ever running after a successful finish.
     private readonly System.Windows.Forms.Timer _autoClose = new() { Interval = 1000 };
@@ -52,7 +50,7 @@ public sealed class InstallerForm : Form
 
         Controls.Add(BuildHeader(removing));
 
-        if (removing) BuildRemoveOptions();
+        if (removing) BuildRemoveList();
         else BuildLicenceRow();
 
         BuildSummary();
@@ -91,7 +89,7 @@ public sealed class InstallerForm : Form
         var subtitle = new Label
         {
             Text = removing
-                ? "Stops the service, removes the notifier and deletes the installed files."
+                ? "Removes Stampezi and everything it stored from this PC."
                 : "Installs the background service and the notifier that shows new files.",
             ForeColor = Muted,
             Location = new Point(26, 46),
@@ -141,33 +139,35 @@ public sealed class InstallerForm : Form
         Controls.AddRange([label, _licence, hint]);
     }
 
-    private void BuildRemoveOptions()
+    /// <summary>No choices: uninstall removes everything, and this says what that means.</summary>
+    private void BuildRemoveList()
     {
         var label = new Label
         {
-            Text = "Also delete",
+            Text = "Will be deleted",
             Font = new Font("Segoe UI Semibold", 9F),
             Location = new Point(24, 100),
             AutoSize = true,
         };
 
-        // Both default to off: an uninstall must not throw away a shop's files or its evidence
-        // unless someone deliberately asks for it.
-        // Fixed width, not AutoSize: the incoming folder is a full path and would run off the
-        // window. The tooltip still shows it whole.
-        _removeIncoming.Text = $"Customer files in {_options.IncomingFolder}";
-        _removeIncoming.Location = new Point(24, 124);
-        _removeIncoming.Size = new Size(552, 20);
-        _removeIncoming.AutoEllipsis = true;
-        _removeIncoming.Checked = _options.RemoveIncomingFolder;
-        new ToolTip().SetToolTip(_removeIncoming, _options.IncomingFolder);
+        // One fixed-width line each, not one label: the incoming folder is a full path, and
+        // wrapped it pushes the lines after it out of sight. The tooltip still shows it whole.
+        var items = new[]
+        {
+            "The service, the notifier and settings",
+            $"Customer files in {_options.IncomingFolder}",
+            "Logs and the licence cache",
+        }.Select((text, i) => new Label
+        {
+            Text = text,
+            Location = new Point(24, 122 + i * 18),
+            Size = new Size(552, 18),
+            AutoEllipsis = true,
+        }).ToArray();
+        new ToolTip().SetToolTip(items[1], _options.IncomingFolder);
 
-        _removeLogs.Text = "Logs and the licence cache";
-        _removeLogs.Location = new Point(24, 148);
-        _removeLogs.Size = new Size(552, 20);
-        _removeLogs.Checked = _options.RemoveLogs;
-
-        Controls.AddRange([label, _removeIncoming, _removeLogs]);
+        Controls.Add(label);
+        Controls.AddRange(items);
     }
 
     private void BuildSummary()
@@ -230,7 +230,11 @@ public sealed class InstallerForm : Form
         _action.Text = removing ? "Uninstall" : "Install";
         Style(_action, primary: true, removing);
         _action.Location = new Point(352, 434);
-        _action.Click += async (_, _) => await RunAsync();
+        _action.Click += async (_, _) =>
+        {
+            if (removing && !ConfirmUninstall()) return;
+            await RunAsync();
+        };
 
         _close.Text = "Close";
         Style(_close, primary: false, removing);
@@ -285,8 +289,6 @@ public sealed class InstallerForm : Form
     private async Task RunAsync()
     {
         _options.ShopLicence = _licence.Text.Trim();
-        _options.RemoveIncomingFolder = _removeIncoming.Checked;
-        _options.RemoveLogs = _removeLogs.Checked;
 
         SetBusy(true);
         _log.Clear();
@@ -324,13 +326,34 @@ public sealed class InstallerForm : Form
         }
     }
 
+    /// <summary>
+    /// The one question uninstall asks. Customer files cannot be recovered, so it names the
+    /// folder and how many are in it, and No is the default.
+    /// </summary>
+    private bool ConfirmUninstall()
+    {
+        var folder = _options.IncomingFolder;
+        var files = Directory.Exists(folder)
+            ? Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length
+            : 0;
+
+        return MessageBox.Show(
+            this,
+            "Remove Stampezi from this PC?\n\n"
+            + "This deletes the service, the notifier, its settings, logs and licence cache, and "
+            + $"{(files == 1 ? "the 1 customer file" : $"all {files} customer files")} in {folder}.\n\n"
+            + "This cannot be undone.",
+            "Stampezi - Uninstall",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    }
+
     private void SetBusy(bool busy)
     {
         _progress.Visible = busy;
         _action.Enabled = !busy && (_options.Uninstall || InstallerOptions.IsLicence(_licence.Text.Trim()));
         _licence.Enabled = !busy && !_options.Uninstall;
-        _removeIncoming.Enabled = !busy;
-        _removeLogs.Enabled = !busy;
         // Closing halfway through would leave a half-registered service behind.
         _close.Enabled = !busy;
         _busy = busy;

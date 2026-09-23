@@ -7,10 +7,12 @@ public sealed class StampeziOptions
     /// <summary>
     /// Where the setup.ini carrying the per-shop settings lives. STAMPEZI_SETUP_INI overrides
     /// it, so the service can be run against a test copy without writing to Program Files.
+    /// A relative path is taken from the exe's folder, not the working directory, which is
+    /// what lets launchSettings.json say just "setup.dev.ini".
     /// </summary>
     public static string SetupIniPath =>
         Environment.GetEnvironmentVariable("STAMPEZI_SETUP_INI") is { Length: > 0 } custom
-            ? custom
+            ? Path.GetFullPath(custom, AppContext.BaseDirectory)
             : DefaultSetupIniPath;
 
     public string ApiBaseUrl { get; set; } = "";

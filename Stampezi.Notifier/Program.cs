@@ -1,7 +1,5 @@
 using System.IO.Pipes;
 using System.Text.Json;
-using Microsoft.Windows.AppNotifications;
-using Microsoft.Windows.AppNotifications.Builder;
 
 namespace Stampezi.Notifier;
 
@@ -33,23 +31,24 @@ internal static class Program
             return 0;
         }
 
-        // One notifier per session: the scheduled task, a logon trigger and a toast
-        // activation can all try to start one.
+        // Same, for the licence window. `--demo-licence 3` for a grace day, `--demo-licence
+        // expired` for the expired one; no value shows the last day.
+        if (Array.IndexOf(args, "--demo-licence") is var at and >= 0)
+        {
+            FileAlert.Start();
+            var which = at + 1 < args.Length ? args[at + 1] : "1";
+            if (which == "expired") ShowLicenseExpired();
+            else ShowLicenseWarning(int.TryParse(which, out var days) ? days : 1);
+            await Task.Delay(TimeSpan.FromMinutes(2));
+            return 0;
+        }
+
+        // One notifier per session: the scheduled task and a logon trigger can both try to
+        // start one.
         using var single = new Mutex(initiallyOwned: true, "Local\\StampeziNotifier", out var isFirst);
         if (!isFirst) return 0;
 
-        // Logged before Register: an unpackaged app that cannot reach the Windows App Runtime
-        // dies inside it, and a log that starts after the call cannot say so.
         Log("notifier starting");
-        try
-        {
-            AppNotificationManager.Default.Register();
-        }
-        catch (Exception e)
-        {
-            Log($"FATAL: could not register for notifications: {e}");
-            return 1;
-        }
 
         // The window that new files raise lives on its own STA thread; start it before the
         // first event can arrive.
@@ -127,34 +126,45 @@ internal static class Program
     /// <summary>
     /// A window in the middle of the screen, on top of whatever is open and holding the focus -
     /// not a corner toast that slides into the action centre while the counter is with a
-    /// customer. Licence warnings stay as toasts: they are not urgent enough to interrupt.
+    /// customer. Licence messages use the same window, limited to once an hour.
     /// </summary>
     private static void ShowFileArrived(string fileName) => FileAlert.Show(fileName, IncomingFolder);
 
-    private static void ShowLicenseWarning(int daysLeft)
+    private static void ShowLicenseWarning(int daysLeft) => ShowLicence(
+        daysLeft <= 1 ? "Licence expires today" : $"Licence expires in {daysLeft} days",
+        "Contact support to renew and keep receiving files.",
+        daysLeft switch
+        {
+            <= 1 => AlertColours.Red,
+            2 => AlertColours.Amber,
+            _ => AlertColours.Light,
+        });
+
+    private static void ShowLicenseExpired() => ShowLicence(
+        "Licence expired",
+        "Contact support to renew. New files will not be received.",
+        AlertColours.Red);
+
+    private static readonly TimeSpan LicenceRepeat = TimeSpan.FromHours(1);
+    private static string? _lastLicenceHeading;
+    private static long _lastLicenceShownAt;
+
+    /// <summary>
+    /// The service reports the licence on every check, a minute apart by default; a window
+    /// over the whole screen that often would stop the shop working. Once an hour, unless the
+    /// message itself changed (a grace day gone, or now expired) - that shows straight away.
+    /// Only the pipe loop calls this, so the two fields need no lock.
+    /// </summary>
+    private static void ShowLicence(string heading, string detail, AlertColours colours)
     {
-        var builder = new AppNotificationBuilder()
-            .AddText(daysLeft <= 1 ? "Licence expires today" : $"Licence expires in {daysLeft} days")
-            .AddText("Contact support to renew and keep receiving files.");
+        // TickCount64, not the wall clock: a clock change must not skip or repeat the hour.
+        var now = Environment.TickCount64;
+        if (heading == _lastLicenceHeading && now - _lastLicenceShownAt < LicenceRepeat.TotalMilliseconds)
+            return;
 
-        // Last two days: make it interrupt rather than slide quietly into the action centre.
-        if (daysLeft <= 2) builder.SetScenario(AppNotificationScenario.Urgent);
-
-        AppNotificationManager.Default.Show(builder.BuildNotification());
-    }
-
-    private static void ShowLicenseExpired()
-    {
-        // Reminder keeps the toast on screen until the user acts on it; it needs a button
-        // to be dismissible, hence the explicit Dismiss.
-        var notification = new AppNotificationBuilder()
-            .AddText("Licence expired")
-            .AddText("Contact support to renew. New files will not be received.")
-            .AddButton(new AppNotificationButton("Dismiss").AddArgument("action", "dismiss"))
-            .SetScenario(AppNotificationScenario.Reminder)
-            .BuildNotification();
-
-        AppNotificationManager.Default.Show(notification);
+        _lastLicenceHeading = heading;
+        _lastLicenceShownAt = now;
+        FileAlert.ShowLicence(heading, detail, colours);
     }
 
     /// <summary>
